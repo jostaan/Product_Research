@@ -1,0 +1,68 @@
+name: Build APK Thẩm định SP
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Giải nén data.zip
+        run: |
+          set -e
+          rm -rf app_src
+          mkdir -p app_src
+          unzip -q data.zip -d app_src
+          if [ -f app_src/settings.gradle.kts ]; then
+            echo "PROJECT_DIR=app_src" >> "$GITHUB_ENV"
+          else
+            d=$(find app_src -maxdepth 3 -name settings.gradle.kts -printf '%h\n' | head -n1)
+            if [ -z "$d" ]; then echo "Không tìm thấy settings.gradle.kts trong data.zip"; exit 1; fi
+            echo "PROJECT_DIR=$d" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cài JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cài Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cài Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK (debug, ký bằng khóa debug, cài được ngay)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --stacktrace --no-daemon
+
+      - name: Đặt tên APK
+        run: |
+          set -e
+          mkdir -p out
+          cp "${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk" "out/ThamDinhSP-b${{ github.run_number }}.apk"
+
+      - name: Lưu APK vào Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ThamDinhSP-apk
+          path: out/*.apk
+
+      - name: Phát hành APK để tải thẳng từ điện thoại
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Thẩm định SP - bản dựng ${{ github.run_number }}
+          files: out/*.apk
